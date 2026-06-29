@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>AI Shopping Assistant</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: sans-serif; max-width: 680px; margin: 30px auto; padding: 0 16px; }
+    h3 { margin-bottom: 8px; font-size: 24px; }
+    p.instructions { font-size: 17px; color: #444; margin-bottom: 12px; }
+    #turn-counter { font-size: 13px; color: #666; margin-bottom: 8px; }
+    #chatbox { 
+      border: 1px solid #ccc; height: 400px; overflow-y: auto; 
+      padding: 12px; border-radius: 8px; margin-bottom: 12px; 
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .user-msg { text-align: right; }
+    .user-msg span { 
+      background: #0070f3; color: white; padding: 8px 12px; 
+      border-radius: 16px; display: inline-block; max-width: 80%; text-align: left;
+      font-size: 16px;
+    }
+    .bot-msg { text-align: left; }
+    .bot-msg span { 
+      background: #f0f0f0; color: #111; padding: 8px 12px; 
+      border-radius: 16px; display: inline-block; max-width: 80%; 
+      font-size: 16px;
+    }
+    #input-area { display: flex; gap: 8px; margin-top: 8px; }
+    #user-input { 
+      flex: 1; padding: 10px; border: 1px solid #ccc; 
+      border-radius: 8px; resize: none; font-size: 14px;
+    }
+    #send-btn { 
+      padding: 10px 18px; background: #0070f3; color: white; 
+      border: none; border-radius: 8px; cursor: pointer; font-size: 14px;
+    }
+    #send-btn:disabled { background: #aaa; cursor: not-allowed; }
+    #done-btn { 
+      margin-top: 14px; width: 100%; padding: 12px;
+      background: #22c55e; color: white; border: none; 
+      border-radius: 8px; cursor: pointer; font-size: 15px; display: none;
+    }
+    #done-btn:disabled { background: #aaa; cursor: not-allowed; }
+    .typing { font-style: italic; color: #999; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h3>AI Shopping Assistant</h3>
+  <p class="instructions">
+    Chat with our assistant about what you're looking for in a laptop.
+    Please complete at least <strong>5 exchanges</strong> before finishing.
+  </p>
+  <div id="turn-counter">Exchanges completed: 0 of 5 required</div>
+  <div id="chatbox"></div>
+  <div id="input-area">
+    <textarea id="user-input" rows="2" placeholder="Type your message..."></textarea>
+    <button id="send-btn" onclick="sendMessage()">Send</button>
+  </div>
+  <button id="done-btn" onclick="markDone()">Finish chat →</button>
+
+  <script>
+    const PID       = "{{ pid }}";
+    const CONDITION = "{{ condition }}";
+    const OPENER    = "{{ opener }}";
+
+    let history   = [{ role: "assistant", content: OPENER }];
+    let turnCount = 0;
+    const MIN_TURNS = 5;
+    let chatDone  = false;
+
+    window.onload = function() {
+      appendMessage("assistant", OPENER);
+    };
+
+    async function sendMessage() {
+      const input = document.getElementById("user-input");
+      const msg   = input.value.trim();
+      if (!msg) return;
+
+      input.value = "";
+      document.getElementById("send-btn").disabled = true;
+      appendMessage("user", msg);
+      showTyping();
+
+      const res = await fetch("/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pid: PID, condition: CONDITION, history, message: msg })
+      });
+      const data = await res.json();
+
+      removeTyping();
+      history.push({ role: "user",      content: msg        });
+      history.push({ role: "assistant", content: data.reply });
+      appendMessage("assistant", data.reply);
+
+      turnCount++;
+      document.getElementById("turn-counter").textContent =
+        `Exchanges completed: ${turnCount} of ${MIN_TURNS} required`;
+
+      if (turnCount >= MIN_TURNS) {
+        document.getElementById("done-btn").style.display = "block";
+        document.getElementById("turn-counter").textContent =
+          `Exchanges completed: ${turnCount} ✓ — you may finish now`;
+      }
+      document.getElementById("send-btn").disabled = false;
+    }
+
+    function appendMessage(role, text) {
+      const box = document.getElementById("chatbox");
+      const div = document.createElement("div");
+      div.className = role === "user" ? "user-msg" : "bot-msg";
+      div.innerHTML = `<span>${text}</span>`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function showTyping() {
+      const box = document.getElementById("chatbox");
+      const div = document.createElement("div");
+      div.className = "bot-msg";
+      div.id = "typing-indicator";
+      div.innerHTML = `<span class="typing">Assistant is typing…</span>`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function removeTyping() {
+      const el = document.getElementById("typing-indicator");
+      if (el) el.remove();
+    }
+
+    function markDone() {
+      if (chatDone) return;
+      chatDone = true;
+      document.getElementById("done-btn").disabled = true;
+      document.getElementById("done-btn").textContent = "Chat recorded ✓";
+      window.parent.postMessage({ type: "CHAT_DONE", pid: PID, turn_count: turnCount }, "*");
+    }
+
+    document.getElementById("user-input").addEventListener("keydown", function(e) {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+    });
+  </script>
+</body>
+</html>
